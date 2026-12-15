@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>抽奖查询</title>
+<meta name="claude:search" content="手机上使用的抽奖号码查询页。输入开奖号码，页面立即告诉你哪位参与者持有这张抽奖券，或者没有人中奖。包含每位参与者的号码区间和本次已查询记录。类似抽奖券核对器、raffle ticket checker。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root {
+    --bg: #0f4c45;
+    --paper: #f2f6f1;
+    --ink: #10231f;
+    --muted: #5d716c;
+    --line: #c9d6d1;
+    --win: #f2b134;
+    --win-ink: #3a2600;
+    --miss: #dfe7e4;
+    --accent: #0f4c45;
+    --on-bg: #e6f2ee;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #08241f;
+      --paper: #16302b;
+      --ink: #eaf4f0;
+      --muted: #94aba5;
+      --line: #2c4a43;
+      --win: #f2b134;
+      --win-ink: #3a2600;
+      --miss: #1f3d37;
+      --accent: #7fd1c0;
+      --on-bg: #cfe5de;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #08241f;
+    --paper: #16302b;
+    --ink: #eaf4f0;
+    --muted: #94aba5;
+    --line: #2c4a43;
+    --win: #f2b134;
+    --win-ink: #3a2600;
+    --miss: #1f3d37;
+    --accent: #7fd1c0;
+    --on-bg: #cfe5de;
+  }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); height: 100%; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--on-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; font-weight: 700; margin: 4px 0 16px; letter-spacing: .02em; }
+
+  .ticket {
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 14px;
+    padding: 18px 16px 16px;
+    position: relative;
+  }
+  .ticket::before, .ticket::after {
+    content: ""; position: absolute; top: 96px; width: 20px; height: 20px;
+    background: var(--bg); border-radius: 50%;
+  }
+  .ticket::before { left: -10px; }
+  .ticket::after { right: -10px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .row { display: flex; gap: 10px; }
+  input {
+    flex: 1; min-width: 0;
+    font: inherit; font-size: 28px; font-weight: 700;
+    font-variant-numeric: tabular-nums; letter-spacing: .06em;
+    padding: 12px 14px;
+    border: 2px solid var(--line); border-radius: 10px;
+    background: transparent; color: var(--ink);
+  }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button {
+    font: inherit; font-size: 16px; font-weight: 700;
+    border: 0; border-radius: 10px; padding: 0 18px;
+    background: var(--accent); color: var(--paper); cursor: pointer;
+  }
+  :root[data-theme="dark"] button { color: #08241f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button { color: #08241f; } }
+  .perf { border-top: 2px dashed var(--line); margin: 22px 0 16px; }
+
+  .result {
+    border-radius: 12px; padding: 18px 14px; text-align: center; min-height: 128px;
+    display: flex; flex-direction: column; justify-content: center; gap: 6px;
+    background: var(--miss); color: var(--ink);
+  }
+  .result .big { font-size: 40px; font-weight: 800; line-height: 1.15; }
+  .result .small { font-size: 15px; color: var(--muted); }
+  .result.win { background: var(--win); color: var(--win-ink); }
+  .result.win .small { color: var(--win-ink); opacity: .8; }
+  .result.idle .big { font-size: 18px; font-weight: 600; color: var(--muted); }
+
+  h2 { font-size: 15px; margin: 24px 0 8px; font-weight: 700; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .ranges li, .history li {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 9px 0; border-bottom: 1px solid color-mix(in srgb, var(--on-bg) 18%, transparent);
+    font-size: 15px; font-variant-numeric: tabular-nums;
+  }
+  .history .w { font-weight: 700; color: var(--win); }
+  .head { display: flex; justify-content: space-between; align-items: baseline; }
+  .link { background: none; color: var(--on-bg); padding: 4px 0; font-size: 14px; font-weight: 500; text-decoration: underline; }
+  .empty { font-size: 14px; opacity: .7; padding: 6px 0; }
+
+  .ranges li { align-items: center; }
+  .ranges .who { flex: 1; min-width: 0; }
+  .ranges .rng { opacity: .9; }
+  .del { background: none; color: var(--on-bg); border: 1px solid color-mix(in srgb, var(--on-bg) 35%, transparent); font-size: 13px; font-weight: 500; padding: 5px 10px; border-radius: 8px; }
+  .del.armed { background: #b3261e; border-color: #b3261e; color: #fff; }
+
+  .add { background: var(--paper); color: var(--ink); border-radius: 14px; padding: 16px; margin-top: 8px; }
+  .add .f { display: grid; gap: 10px; }
+  .add .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .add label { margin-bottom: 4px; }
+  .add input { width: 100%; font-size: 18px; letter-spacing: .02em; padding: 10px 12px; }
+  .add button { width: 100%; padding: 13px 18px; }
+  .err { color: #b3261e; font-size: 14px; min-height: 20px; margin: 0; }
+  .ok { color: var(--accent); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .err { color: #ff9a8f; } }
+  :root[data-theme="dark"] .err { color: #ff9a8f; }
+
+  .prize { margin-top: 14px; }
+  .prize[hidden] { display: none; }
+  .prize input { width: 100%; font-size: 18px; letter-spacing: .02em; padding: 10px 12px; }
+  .history .info { display: grid; gap: 2px; }
+  .history .pz { font-size: 13px; opacity: .8; }
+  .head .acts { display: flex; gap: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>抽奖号码查询</h1>
+
+  <section class="ticket">
+    <label for="num">输入开奖号码</label>
+    <div class="row">
+      <input id="num" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8" placeholder="8 位数字" autofocus>
+      <button id="go" type="button">查询</button>
+    </div>
+    <div class="perf"></div>
+    <div id="result" class="result idle" role="status" aria-live="polite">
+      <div class="big">输入号码后显示结果</div>
+    </div>
+    <div id="prize-wrap" class="prize" hidden>
+      <label for="prize">奖品名称（会记录在下方）</label>
+      <input id="prize" type="text" autocomplete="off" maxlength="40" placeholder="例如 一等奖：蓝牙耳机">
+    </div>
+  </section>
+
+  <div class="head"><h2>查询记录</h2><span class="acts"><button class="link" id="copy" type="button">复制记录</button><button class="link" id="clear" type="button">清空</button></span></div>
+  <ul class="history" id="history"></ul>
+  <div class="empty" id="hist-empty">还没有查询记录</div>
+
+  <h2>参与者号码区间</h2>
+  <ul class="ranges" id="ranges"></ul>
+
+  <h2>添加参与者</h2>
+  <section class="add">
+    <div class="f">
+      <div>
+        <label for="p-name">姓名</label>
+        <input id="p-name" type="text" autocomplete="off" maxlength="30" placeholder="例如 David">
+      </div>
+      <div class="two">
+        <div>
+          <label for="p-from">起始号码</label>
+          <input id="p-from" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8" placeholder="8 位数字">
+        </div>
+        <div>
+          <label for="p-to">结束号码</label>
+          <input id="p-to" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8" placeholder="只有一张可留空">
+        </div>
+      </div>
+      <p class="err" id="p-msg" role="status" aria-live="polite"></p>
+      <button id="p-add" type="button">添加</button>
+    </div>
+  </section>
+</main>
+
+<script>
+  const DEFAULTS = [
+    { name: "Mengkai", from: 61115254, to: 61115263 },
+    { name: "Jeffrey", from: 61115159, to: 61115168 },
+    { name: "Nancy",   from: 61115179, to: 61115203 }
+  ];
+  const KEY = "raffle-people";
+  let PEOPLE = DEFAULTS.map(p => ({ ...p }));
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (Array.isArray(saved) && saved.every(p => p && typeof p.name === "string" && Number.isFinite(p.from) && Number.isFinite(p.to))) PEOPLE = saved;
+  } catch (e) { /* 存储不可用时使用默认名单 */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(PEOPLE)); } catch (e) {} }
+  function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  const LEN = 8;
+
+  const $ = id => document.getElementById(id);
+  const input = $("num"), result = $("result"), history = $("history"), hempty = $("hist-empty");
+  const LOGKEY = "raffle-log";
+  const log = [];
+  let cur = null;
+  try {
+    const s = JSON.parse(localStorage.getItem(LOGKEY) || "[]");
+    if (Array.isArray(s)) s.forEach(e => {
+      if (e && typeof e.num === "string") log.push({ num: e.num, name: typeof e.name === "string" ? e.name : null, prize: typeof e.prize === "string" ? e.prize : "", t: Number.isFinite(e.t) ? e.t : 0 });
+    });
+  } catch (e) { /* 存储不可用时从空记录开始 */ }
+  function saveLog() { try { localStorage.setItem(LOGKEY, JSON.stringify(log)); } catch (e) {} }
+  function fmt(t) {
+    if (!t) return "";
+    const d = new Date(t), z = n => String(n).padStart(2, "0");
+    return `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+  }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+  let armed = -1;
+  function renderRanges() {
+    $("ranges").innerHTML = PEOPLE.length ? PEOPLE.map((p, i) =>
+      `<li><span class="who">${esc(p.name)}（${p.to - p.from + 1} 张）</span><span class="rng">${p.from === p.to ? p.from : p.from + " – " + p.to}</span><button class="del${armed === i ? " armed" : ""}" type="button" data-i="${i}">${armed === i ? "确认删除" : "删除"}</button></li>`
+    ).join("") : '<li><span class="empty">还没有参与者，请在下方添加</span></li>';
+  }
+  $("ranges").addEventListener("click", e => {
+    const b = e.target.closest(".del");
+    if (!b) return;
+    const i = Number(b.dataset.i);
+    if (armed === i) { PEOPLE.splice(i, 1); armed = -1; save(); }
+    else armed = i;
+    renderRanges();
+  });
+
+  const pName = $("p-name"), pFrom = $("p-from"), pTo = $("p-to"), pMsg = $("p-msg");
+  [pFrom, pTo].forEach(el => el.addEventListener("input", () => { el.value = el.value.replace(/\D/g, ""); }));
+  function addPerson() {
+    pMsg.className = "err";
+    const name = pName.value.trim();
+    if (!name) { pMsg.textContent = "请输入姓名"; return; }
+    if (pFrom.value.length !== LEN) { pMsg.textContent = `起始号码需要是 ${LEN} 位数字`; return; }
+    if (pTo.value && pTo.value.length !== LEN) { pMsg.textContent = `结束号码需要是 ${LEN} 位数字`; return; }
+    let a = Number(pFrom.value), b = pTo.value ? Number(pTo.value) : a;
+    if (a > b) [a, b] = [b, a];
+    const clash = PEOPLE.find(p => a <= p.to && b >= p.from);
+    if (clash) { pMsg.textContent = `与 ${clash.name} 的号码区间（${clash.from} – ${clash.to}）重叠`; return; }
+    PEOPLE.push({ name, from: a, to: b });
+    save();
+    armed = -1;
+    renderRanges();
+    pMsg.className = "err ok";
+    pMsg.textContent = `已添加 ${name}（${b - a + 1} 张）`;
+    pName.value = pFrom.value = pTo.value = "";
+  }
+  $("p-add").addEventListener("click", addPerson);
+  [pName, pFrom, pTo].forEach(el => el.addEventListener("keydown", e => { if (e.key === "Enter") addPerson(); }));
+  renderRanges();
+
+  function find(n) {
+    return PEOPLE.find(p => n >= p.from && n <= p.to) || null;
+  }
+
+  function show(cls, big, small) {
+    result.className = "result " + cls;
+    $("prize-wrap").hidden = cls !== "win";
+    if (cls !== "win") cur = null;
+    result.innerHTML = `<div class="big"></div>${small ? '<div class="small"></div>' : ""}`;
+    result.querySelector(".big").textContent = big;
+    if (small) result.querySelector(".small").textContent = small;
+  }
+
+  function renderLog() {
+    hempty.style.display = log.length ? "none" : "block";
+    history.innerHTML = log.map(e =>
+      `<li><div class="info"><span>${e.num}</span>${(e.t || e.prize) ? `<span class="pz">${fmt(e.t)}${e.t && e.prize ? " " : ""}${e.prize ? esc(e.prize) : ""}</span>` : ""}</div><span class="${e.name ? "w" : ""}">${e.name ? esc(e.name) + " 中奖" : "无人中奖"}</span></li>`
+    ).join("");
+    saveLog();
+  }
+
+  function check() {
+    const v = input.value.replace(/\D/g, "");
+    if (v.length !== LEN) {
+      show("idle", `请输入完整的 ${LEN} 位数字`, "");
+      return;
+    }
+    const p = find(Number(v));
+    if (p) {
+      show("win", p.name, `号码 ${v} 中奖`);
+    } else {
+      show("", "没有人中奖", `号码 ${v} 不在任何人的区间内`);
+    }
+    if (!log.length || log[0].num !== v) log.unshift({ num: v, name: p ? p.name : null, prize: "", t: Date.now() });
+    if (p) { cur = log[0]; $("prize").value = cur.prize || ""; }
+    renderLog();
+  }
+
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "");
+    if (input.value.length === LEN) { check(); input.blur(); }
+    else if (input.value.length === 0) show("idle", "输入号码后显示结果", "");
+  });
+  input.addEventListener("keydown", e => { if (e.key === "Enter") check(); });
+  input.addEventListener("focus", () => input.select());
+  $("go").addEventListener("click", check);
+  $("prize").addEventListener("input", e => {
+    if (!cur) return;
+    cur.prize = e.target.value.trim();
+    renderLog();
+  });
+  let clearArmed = false;
+  $("clear").addEventListener("click", e => {
+    const b = e.currentTarget;
+    if (!clearArmed) {
+      clearArmed = true;
+      b.textContent = "再点一次确认清空";
+      setTimeout(() => { clearArmed = false; b.textContent = "清空"; }, 4000);
+      return;
+    }
+    clearArmed = false;
+    b.textContent = "清空";
+    log.length = 0; renderLog(); input.value = ""; show("idle", "输入号码后显示结果", "");
+  });
+  $("copy").addEventListener("click", async e => {
+    const b = e.currentTarget;
+    const text = log.slice().reverse().map(r =>
+      `${fmt(r.t)} ${r.num} ${r.name ? r.name + " 中奖" : "无人中奖"}${r.prize ? " " + r.prize : ""}`.trim()
+    ).join("\n");
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (err) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand("copy");
+        ta.remove();
+      } catch (err2) {}
+    }
+    b.textContent = ok ? "已复制" : "复制失败";
+    setTimeout(() => { b.textContent = "复制记录"; }, 2000);
+  });
+  renderLog();
+</script>
+</body>
+</html>
